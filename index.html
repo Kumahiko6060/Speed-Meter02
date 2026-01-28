@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <link rel="apple-touch-icon" href="https://img.icons8.com/ios-filled/180/2563eb/speed.png">
+    <title>Speed Master v1.8</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@900&family=Orbitron:wght@900&family=JetBrains+Mono:wght@800&family=Anton&family=Exo+2:ital,wght@1,900&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg-color: #000000; --text-main: #ffffff; --accent: #2563eb; --current-font: 'Inter', sans-serif; --border-color: rgba(255,255,255,0.3); }
+        body.f-1 { --current-font: 'Inter', sans-serif; }
+        body.f-2 { --current-font: 'Orbitron', sans-serif; }
+        body.f-3 { --current-font: 'JetBrains Mono', monospace; }
+        body.f-4 { --current-font: 'Anton', sans-serif; }
+        body.f-5 { --current-font: 'Exo 2', sans-serif; font-style: italic; }
+        body.light-mode { --bg-color: #f4f4f5; --text-main: #18181b; --border-color: rgba(0,0,0,0.2); }
+        body.range-high { --accent: #ff0055; }
+        
+        /* 基本はスクロール禁止だが、地図内は許可する設定 */
+        body { background-color: var(--bg-color); color: var(--text-main); margin: 0; height: 100dvh; display: flex; align-items: center; justify-content: center; overflow: hidden; font-family: 'Inter', sans-serif; position: fixed; width: 100%; touch-action: none; transition: background-color 0.3s; }
+        
+        #warp-canvas { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 1; pointer-events: none; display: none; }
+        body.mode-scifi #warp-canvas { display: block; }
+
+        .gps-indicator { position: fixed; top: calc(env(safe-area-inset-top, 20px) + 12px); right: 20px; z-index: 60; display: flex; align-items: center; gap: 6px; font-family: 'Orbitron', sans-serif; font-size: 10px; font-weight: 900; }
+        .gps-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px #ef4444; }
+        .gps-dot.active { background: #22c55e; box-shadow: 0 0 10px #22c55e; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+
+        .clock-display { position: fixed; top: env(safe-area-inset-top, 20px); left: 0; width: 100%; text-align: center; z-index: 50; font-family: 'Orbitron', sans-serif; font-size: 32px; font-weight: 900; color: var(--text-main); opacity: 0.9; letter-spacing: 0.15em; padding-top: 10px; }
+        .speed-display { position: relative; z-index: 10; text-align: center; width: 100%; pointer-events: none; }
+        .speed-value { font-family: var(--current-font); font-size: clamp(150px, 40vw, 800px); font-weight: 900; line-height: 0.8; letter-spacing: -0.05em; display: block; }
+        .unit { font-size: clamp(18px, 4vw, 30px); font-weight: 900; letter-spacing: 0.5em; color: var(--accent); font-style: italic; margin-top: 20px; }
+        
+        .stats-hud { position: fixed; bottom: 85px; width: 100%; display: flex; justify-content: center; gap: 20px; z-index: 30; font-family: 'Orbitron', sans-serif; }
+        .stat-item { text-align: center; min-width: 120px; padding: 8px 10px; border: 1.5px solid var(--border-color); border-radius: 12px; }
+        .stat-label { font-size: 10px; color: var(--accent); letter-spacing: 0.2em; font-weight: 900; }
+        .stat-value { font-size: 26px; color: var(--text-main); font-weight: 900; }
+
+        .config-overlay { position: fixed; bottom: 0; left: 0; width: 100%; z-index: 200; background: rgba(0, 0, 0, 0.95); backdrop-filter: blur(20px); padding: 15px 15px calc(30px + env(safe-area-inset-bottom)); border-radius: 24px 24px 0 0; transform: translateY(110%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); display: flex; flex-direction: column; align-items: center; }
+        .config-overlay.is-open { transform: translateY(0); }
+        .btn-group { display: flex; width: 100%; background: rgba(255, 255, 255, 0.1); border-radius: 12px; overflow: hidden; margin-bottom: 10px; gap: 1px; }
+        .btn-mode { flex: 1; background: transparent; color: #fff; font-size: 11px; font-weight: 800; padding: 15px 0; border: none; cursor: pointer; text-align: center; }
+        .btn-mode.active { background: var(--accent); }
+        .action-btn { width: 100%; height: 50px; border-radius: 12px; font-weight: 800; font-size: 12px; border: none; margin-top: 8px; cursor: pointer; }
+        .btn-reset { background: rgba(239, 68, 68, 0.2); border: 1.5px solid rgba(239, 68, 68, 0.5); color: #f87171; }
+        .btn-map { background: rgba(37, 99, 235, 0.2); border: 1.5px solid rgba(37, 99, 235, 0.5); color: #60a5fa; }
+        .btn-done { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        .settings-btn { position: fixed; bottom: 25px; right: 20px; z-index: 150; width: 60px; height: 60px; background: rgba(128,128,128,0.2); border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size:28px; cursor:pointer; }
+
+        /* Map & Navigation */
+        #map-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 300; background: #000; transform: translateY(100%); transition: transform 0.3s ease; display: flex; flex-direction: column; }
+        #map-overlay.active { transform: translateY(0); }
+        
+        /* スマホのタッチ操作を地図上でのみ有効化する重要設定 */
+        #leaflet-map { flex: 1; width: 100%; height: 100%; touch-action: auto !important; }
+        
+        .map-controls { padding: 20px; background: #111; display: flex; gap: 10px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+        
+        #nav-hud { position: fixed; top: 80px; left: 0; width: 100%; z-index: 40; display: none; flex-direction: column; align-items: center; pointer-events: none; }
+        #nav-hud.active { display: flex; }
+        .nav-arrow-container { width: 60px; height: 60px; display: flex; justify-content: center; align-items: center; margin-bottom: 5px; filter: drop-shadow(0 0 8px var(--accent)); }
+        .nav-arrow { width: 0; height: 0; border-left: 15px solid transparent; border-right: 15px solid transparent; border-bottom: 40px solid var(--accent); transform-origin: center center; will-change: transform; }
+        .nav-dist { font-family: 'Orbitron', sans-serif; font-size: 18px; color: var(--accent); font-weight: 900; text-shadow: 0 0 10px rgba(0,0,0,0.8); background: rgba(0,0,0,0.4); padding: 2px 8px; border-radius: 4px; }
+        .leaflet-touch .leaflet-control-attribution { font-size: 8px; opacity: 0.5; }
+    </style>
+</head>
+<body class="f-1 mode-scifi">
+    <canvas id="warp-canvas"></canvas>
+    <div id="gps-status" class="gps-indicator"><div id="gps-dot" class="gps-dot"></div><span>GPS</span></div>
+    <div id="clock" class="clock-display">00:00</div>
+    
+    <div id="nav-hud">
+        <div class="nav-arrow-container">
+            <div id="nav-arrow" class="nav-arrow"></div>
+        </div>
+        <div class="nav-dist"><span id="target-dist">--</span> km</div>
+    </div>
+
+    <div class="speed-display"><div id="speed" class="speed-value">0</div><div class="unit">km/h</div></div>
+    <div class="stats-hud">
+        <div class="stat-item"><div class="stat-label">TRIP</div><div class="stat-value" id="trip-dist">0.0</div></div>
+        <div class="stat-item"><div class="stat-label">AVG</div><div class="stat-value" id="avg-speed">0</div></div>
+    </div>
+    <div id="gear-btn" class="settings-btn">⚙️</div>
+
+    <div id="config-panel" class="config-overlay">
+        <div class="w-12 h-1 bg-white/20 rounded-full mx-auto mb-6"></div>
+        <div class="btn-group">
+            <button id="r60" class="btn-mode">60</button><button id="r120" class="btn-mode">120</button><button id="r200" class="btn-mode active">200</button><button id="r300" class="btn-mode">300</button>
+        </div>
+        <div class="btn-group">
+            <button id="f1" class="btn-mode active">MODERN</button><button id="f2" class="btn-mode">SCI-FI</button><button id="f3" class="btn-mode">DIGIT</button><button id="f4" class="btn-mode">IMPACT</button><button id="f5" class="btn-mode">SPORT</button>
+        </div>
+        <div class="btn-group">
+            <button id="btn-scifi" class="btn-mode active">WARP</button><button id="btn-demo" class="btn-mode">DEMO</button><button id="btn-invert" class="btn-mode">INVERT</button>
+        </div>
+        <button id="btn-open-map" class="action-btn btn-map">SET TARGET (MAP)</button>
+        <button id="reset-btn" class="action-btn btn-reset">RESET LOG DATA</button>
+        <button id="close-btn" class="action-btn btn-done">DONE</button>
+    </div>
+
+    <div id="map-overlay">
+        <div id="leaflet-map"></div>
+        <div class="map-controls">
+            <button id="btn-cancel-map" class="btn-reset flex-1 py-3 rounded-lg font-bold">CANCEL</button>
+            <button id="btn-set-target" class="btn-map flex-1 py-3 rounded-lg font-bold text-white bg-blue-600 border-none">SET TARGET</button>
+        </div>
+    </div>
+
+    <script>
+        let currentSpeed = 0, isDemo = false, stars = [], maxRange = 200, demoTime = 0, totalDist = 0, sSum = 0, sCount = 0, lastTime = Date.now();
+        let targetPos = null, map = null, marker = null, userLat = 0, userLon = 0, currentHeading = 0;
+        
+        const canvas = document.getElementById('warp-canvas'), ctx = canvas.getContext('2d'), body = document.body;
+        const speedEl = document.getElementById('speed'), clockEl = document.getElementById('clock'), gpsDot = document.getElementById('gps-dot');
+        const navHud = document.getElementById('nav-hud'), navArrow = document.getElementById('nav-arrow'), distEl = document.getElementById('target-dist');
+
+        function updateClock() { const n = new Date(); clockEl.textContent = n.getHours().toString().padStart(2, '0') + ":" + n.getMinutes().toString().padStart(2, '0'); }
+        setInterval(updateClock, 1000); updateClock();
+
+        function updateDisplay(val) {
+            currentSpeed = Math.max(0, val); speedEl.textContent = Math.round(currentSpeed);
+            currentSpeed >= maxRange * 0.8 ? body.classList.add('range-high') : body.classList.remove('range-high');
+        }
+
+        function calculateNav(lat, lon, heading) {
+            if (!targetPos) return;
+            const R = 6371; 
+            const dLat = (targetPos.lat - lat) * Math.PI / 180;
+            const dLon = (targetPos.lng - lon) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat * Math.PI / 180) * Math.cos(targetPos.lat * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            const d = R * c;
+            
+            distEl.textContent = d < 10 ? d.toFixed(2) : d.toFixed(1);
+            if(d < 0.05) { distEl.textContent = "ARRIVED"; navHud.classList.remove('active'); targetPos = null; return; }
+
+            const y = Math.sin(dLon) * Math.cos(targetPos.lat * Math.PI / 180);
+            const x = Math.cos(lat * Math.PI / 180) * Math.sin(targetPos.lat * Math.PI / 180) -
+                      Math.sin(lat * Math.PI / 180) * Math.cos(targetPos.lat * Math.PI / 180) * Math.cos(dLon);
+            const brng = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+            const relAngle = brng - (heading || 0);
+            navArrow.style.transform = `rotate(${relAngle}deg)`;
+        }
+
+        function startGPS() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.watchPosition((pos) => {
+                    if (isDemo) return; gpsDot.classList.add('active');
+                    const kmh = (pos.coords.speed || 0) * 3.6; updateDisplay(kmh);
+                    userLat = pos.coords.latitude; userLon = pos.coords.longitude;
+                    
+                    if (pos.coords.speed > 1 && pos.coords.heading !== null) currentHeading = pos.coords.heading;
+                    if (targetPos) { navHud.classList.add('active'); calculateNav(userLat, userLon, currentHeading); }
+
+                    const now = Date.now(), h = (now - lastTime) / 3600000;
+                    if (kmh > 0.5) { totalDist += kmh * h; sSum += kmh; sCount++; document.getElementById('trip-dist').textContent = totalDist.toFixed(1); document.getElementById('avg-speed').textContent = Math.round(sSum / sCount); }
+                    lastTime = now;
+                }, () => gpsDot.classList.remove('active'), { enableHighAccuracy: true });
+            }
+        }
+        document.addEventListener('touchstart', startGPS, { once: true });
+
+        // --- Map Logic Revised ---
+        function initMap() {
+            if(map) return;
+            map = L.map('leaflet-map', { zoomControl: false }).setView([35.6812, 139.7671], 13);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap', maxZoom: 19
+            }).addTo(map);
+            
+            map.on('click', (e) => {
+                if(marker) map.removeLayer(marker);
+                // 使用するマーカーをCircleMarkerに変更（画像不要・確実）
+                marker = L.circleMarker(e.latlng, {
+                    color: '#ef4444', fillColor: '#ef4444', fillOpacity: 0.8, radius: 10
+                }).addTo(map);
+            });
+        }
+
+        document.getElementById('btn-open-map').onclick = () => {
+            document.getElementById('config-panel').classList.remove('is-open');
+            document.getElementById('map-overlay').classList.add('active');
+            setTimeout(() => {
+                initMap();
+                map.invalidateSize();
+                if(userLat !== 0) map.setView([userLat, userLon], 15);
+            }, 300);
+        };
+
+        document.getElementById('btn-set-target').onclick = () => {
+            if(marker) {
+                targetPos = marker.getLatLng();
+                navHud.classList.add('active');
+                calculateNav(userLat, userLon, currentHeading);
+                document.getElementById('map-overlay').classList.remove('active');
+            } else {
+                alert("目的地を指定してください\n(地図をタップして赤い点を表示させてください)");
+            }
+        };
+
+        document.getElementById('btn-cancel-map').onclick = () => {
+            document.getElementById('map-overlay').classList.remove('active');
+        };
+
+        // --- Common Logic ---
+        document.getElementById('btn-demo').onclick = function() {
+            isDemo = !isDemo; this.classList.toggle('active');
+            if (isDemo) { gpsDot.classList.add('active'); const loop = () => { if (!isDemo) return; demoTime += 0.02; updateDisplay((Math.sin(demoTime) + 1) * (maxRange / 2)); requestAnimationFrame(loop); }; loop(); }
+            else { gpsDot.classList.remove('active'); updateDisplay(0); }
+        };
+
+        ['f1','f2','f3','f4','f5'].forEach((id, i) => {
+            document.getElementById(id).onclick = function() {
+                body.className = body.className.replace(/\bf-\d\b/g, ''); body.classList.add('f-' + (i + 1));
+                ['f1','f2','f3','f4','f5'].forEach(btn => document.getElementById(btn).classList.remove('active'));
+                this.classList.add('active');
+            };
+        });
+
+        function initStars() { stars = []; for(let i=0; i<800; i++) stars.push({x:Math.random()*4000-2000, y:Math.random()*4000-2000, z:Math.random()*2000, o:Math.random()}); }
+        function draw() {
+            if (body.classList.contains('mode-scifi')) {
+                ctx.fillStyle = body.classList.contains('light-mode') ? "#f4f4f5" : "#000000";
+                ctx.globalAlpha = 0.4; ctx.fillRect(0,0,canvas.width,canvas.height);
+                const factor = 2 + (Math.min(currentSpeed/maxRange, 1.2) * 40);
+                stars.forEach(s => {
+                    s.z -= factor; if(s.z<=0) s.z=2000;
+                    const px = (s.x/s.z)*1000 + canvas.width/2, py = (s.y/s.z)*1000 + canvas.height/2;
+                    ctx.beginPath(); ctx.strokeStyle = body.classList.contains('range-high') ? "#ff0066" : (body.classList.contains('light-mode') ? "#2563eb" : "#00ffff");
+                    ctx.globalAlpha = (1-s.z/2000)*s.o; ctx.lineWidth = 2;
+                    ctx.moveTo(px, py); ctx.lineTo((s.x/(s.z+factor*10))*1000+canvas.width/2, (s.y/(s.z+factor*10))*1000+canvas.height/2); ctx.stroke();
+                });
+            }
+            requestAnimationFrame(draw);
+        }
+        window.onresize = () => { canvas.width=window.innerWidth; canvas.height=window.innerHeight; initStars(); };
+        window.onresize(); draw();
+
+        document.getElementById('gear-btn').onclick = () => document.getElementById('config-panel').classList.add('is-open');
+        document.getElementById('close-btn').onclick = () => document.getElementById('config-panel').classList.remove('is-open');
+        document.getElementById('btn-invert').onclick = () => body.classList.toggle('light-mode');
+        document.getElementById('btn-scifi').onclick = function() { body.classList.toggle('mode-scifi'); this.classList.toggle('active'); };
+        ['r60','r120','r200','r300'].forEach(id => {
+            document.getElementById(id).onclick = function() {
+                ['r60','r120','r200','r300'].forEach(r=>document.getElementById(r).classList.remove('active'));
+                this.classList.add('active'); maxRange = parseInt(this.textContent);
+            };
+        });
+        document.getElementById('reset-btn').onclick = () => { if(confirm("Reset Data?")) { totalDist=0; sSum=0; sCount=0; document.getElementById('trip-dist').textContent="0.0"; document.getElementById('avg-speed').textContent="0"; } };
+    </script>
+</body>
+</html>
